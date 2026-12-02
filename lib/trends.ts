@@ -1,34 +1,42 @@
 // 每日行銷趨勢雷達：七大類別的每日情報，存成 JSON 留存歷史可回顧
 export const CATEGORIES = [
-  { key: 'video', icon: '🔥', name: '熱門影音', scope: 'YouTube 一般影片及 Shorts、TikTok、Instagram Reels、Facebook 影片' },
-  { key: 'topics', icon: '💬', name: '全民熱門話題', scope: '政治、社會、生活、娛樂、運動、科技、迷因、流行語' },
-  { key: 'creators', icon: '⭐', name: '網紅與藝人動態', scope: '高人氣及新興創作者、藝人、KOL、話題人物' },
-  { key: 'brand', icon: '💡', name: '品牌創意行銷', scope: '所有消費品產業的廣告、聯名、活動、社群創意' },
-  { key: 'industry', icon: '🛍️', name: '消費品產業動態', scope: '食品、飲料、美妝、髮品、服飾、精品、3C、家居等' },
-  { key: 'culture', icon: '🌏', name: '消費與流行文化', scope: '消費行為、生活風格、審美變化、新興文化' },
-  { key: 'digital', icon: '🤖', name: '數位行銷與 AI', scope: '平台功能、行銷工具、廣告技術、AI 創意應用' },
+  { n: '1', icon: '🔥', title: '熱門影音', scope: 'YouTube 一般影片及 Shorts、TikTok、Instagram Reels、Facebook 影片' },
+  { n: '2', icon: '💬', title: '全民熱門話題', scope: '政治、社會、生活、娛樂、運動、科技、迷因、流行語' },
+  { n: '3', icon: '⭐', title: '網紅與藝人動態', scope: '高人氣及新興創作者、藝人、KOL、話題人物' },
+  { n: '4', icon: '💡', title: '品牌創意行銷', scope: '所有消費品產業的廣告、聯名、活動、社群創意' },
+  { n: '5', icon: '🛍️', title: '消費品產業動態', scope: '食品、飲料、美妝、髮品、服飾、精品、3C、家居等' },
+  { n: '6', icon: '🌏', title: '消費與流行文化', scope: '消費行為、生活風格、審美變化、新興文化' },
+  { n: '7', icon: '🤖', title: '數位行銷與 AI', scope: '平台功能、行銷工具、廣告技術、AI 創意應用' },
 ] as const;
-export type CategoryKey = (typeof CATEGORIES)[number]['key'];
+export type CategoryN = (typeof CATEGORIES)[number]['n'];
 
+export type ItemStatus = 'verified' | 'carried' | 'gap';
+export type TrendSource = { t: string; u?: string | null };
 export type TrendItem = {
   title: string;
+  status?: ItemStatus; // verified=已查證(今天新查證) carried=沿用(前一天未重新查證) gap=未取得(說明留白原因)
   region?: string | null;
   date?: string | null;
-  content?: string | null;
-  heat_basis?: string | null; // 熱度／重要性依據
+  tags?: string[];
+  body?: string | null; // 內容
   insight?: string | null; // 行銷洞察
-  creative?: string | null; // 創意應用（可借鏡的做法）
-  source_url?: string | null;
-  source_title?: string | null;
+  apply?: string | null; // 創意應用
+  heat?: string | null; // 熱度／重要性依據
+  sources?: TrendSource[];
 };
-export type TrendCategory = { key: CategoryKey | string; items: TrendItem[]; note?: string | null };
-export type CompletionRow = { item: string; result: string };
+export type TrendCategory = { n: CategoryN | string; title: string; summary?: string | null; items: TrendItem[] };
+export type StatusResult = 'ok' | 'partial' | 'no';
+export type StatusRow = { item: string; result: StatusResult; note?: string | null };
+export type Kpi = { v: string; l: string };
 export type TrendReport = {
-  title?: string | null; // 例如「補發」「正常」註記
+  headline: string;
+  lede?: string | null;
+  kpis?: Kpi[];
   categories: TrendCategory[];
-  completion?: CompletionRow[]; // 監測完成度
-  closing_note?: string | null; // 當日的誠實度/缺漏說明
-  generated_at?: string | null;
+  status: StatusRow[];
+  status_note?: string | null;
+  watch?: string[]; // 明日觀察重點
 };
 
-export const completionTone = (r: string) => (/已取得|完成/.test(r) ? 'good' : /部分/.test(r) ? 'mid' : /未完成|未取得/.test(r) ? 'bad' : 'mid');
+export const STATUS_LABEL: Record<ItemStatus, string> = { verified: '已查證', carried: '沿用', gap: '未取得' };
+export const RESULT_LABEL: Record<StatusResult, string> = { ok: '已取得', partial: '部分取得', no: '未完成' };
