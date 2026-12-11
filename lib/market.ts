@@ -9,7 +9,7 @@
 // momo、蝦皮、酷澎本身不對伺服器公開銷售數字，所以無法直接查。
 import { adminDb } from './db';
 import { parseBiggo } from './biggo';
-import { makeMatcher, norm } from './match';
+import { makeMatcher, learnParents, norm } from './match';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36';
 
@@ -197,6 +197,7 @@ export type KeywordReport = {
   rule: string;
   relRule: string | null;
   relQuery: string | null;
+  parents: string[];
   exact: MItem[]; // 精確產品（含 BigGo 各通路上架）
   line: MItem[]; // 同品牌／同系列其他產品
   similar: MItem[]; // 相關競品
@@ -233,18 +234,27 @@ const key = (q: string, o: LookupOpt) => [q, o.must, o.exclude, o.rel].map((x) =
 export async function lookup(q: string, opt: LookupOpt = {}, save = true): Promise<KeywordReport> {
   const m = makeMatcher(q, opt);
   const none = { status: 0, total: null, items: [] as MItem[], facets: [] };
-  const [y, r, b, ry, rr, rb, news, forum, sug] = await Promise.all([
+  const rq = m.relQueries;
+  const [y, r, b, ry, rr, rb, ry2, rb2, news, forum, sug] = await Promise.all([
     yahooMall(q), ruten(q), biggo(q),
-    m.relQuery ? yahooMall(m.relQuery) : none, m.relQuery ? ruten(m.relQuery) : none, m.relQuery ? biggo(m.relQuery) : none,
+    rq[0] ? yahooMall(rq[0]) : none, rq[0] ? ruten(rq[0]) : none, rq[0] ? biggo(rq[0]) : none,
+    rq[1] ? yahooMall(rq[1]) : none, rq[1] ? biggo(rq[1]) : none,
     newsCount(m.terms), forumCount(m.terms), suggest(q),
   ]);
-  // 合併、去重，再依標題分組
   const seen = new Set<string>();
-  const all = [...y.items, ...r.items, ...b.items, ...ry.items, ...rr.items, ...rb.items].filter((i) => (seen.has(i.url) ? false : (seen.add(i.url), true)));
+  const dedupe = (xs: MItem[]) => xs.filter((i) => (seen.has(i.url) ? false : (seen.add(i.url), true)));
+  let all = dedupe([...y.items, ...r.items, ...b.items, ...ry.items, ...rr.items, ...rb.items, ...ry2.items, ...rb2.items]);
+  // 從精確產品學出上層品牌，再搜「上層品牌＋系列」找同系列其他產品
+  const parents = learnParents(all.filter((i) => m.classify(i.title) === 'exact').map((i) => i.title), m.brand, q);
+  if (m.brandRaw) {
+    const lq = `${parents.find((p) => /[\u4e00-\u9fff]/.test(p)) || parents[0] || ''} ${m.brandRaw}`.trim();
+    const [ly, lb] = await Promise.all([yahooMall(lq), biggo(lq)]);
+    all = all.concat(dedupe([...ly.items, ...lb.items]));
+  }
   const exact: MItem[] = [], line: MItem[] = [], similar: MItem[] = [];
   let excluded = 0;
   for (const i of all) {
-    const g = m.classify(i.title);
+    const g = m.classify(i.title, parents);
     if (g === 'exact') exact.push(i); else if (g === 'line') line.push(i); else if (g === 'similar') similar.push(i); else excluded++;
   }
   const bySales = (a: MItem, b: MItem) => (b.recent ?? -1) - (a.recent ?? -1) || (b.sold ?? -1) - (a.sold ?? -1) || (a.price ?? 0) - (b.price ?? 0);
@@ -293,7 +303,7 @@ export async function lookup(q: string, opt: LookupOpt = {}, save = true): Promi
     }
   } catch { /* 資料表不存在時照樣回傳查詢結果 */ }
   return {
-    q, at: new Date().toISOString(), rule: m.rule, relRule: m.relRule, relQuery: m.relQuery,
+    q, at: new Date().toISOString(), rule: m.rule, relRule: m.relRule, relQuery: m.relQueries.join('、') || null, parents,
     exact, line, similar, excluded,
     sources: { yahoo: { status: y.status, total: y.total }, ruten: { status: r.status, total: r.total }, biggo: { status: b.status, total: b.total } },
     news, forum, suggest: sug, summary, prev,

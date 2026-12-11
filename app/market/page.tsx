@@ -243,7 +243,7 @@ function Keyword({ r, ki, multi, hist, opt }: { r: KeywordReport; ki: number; mu
         <h2 className="display">{multi && <span className="dot-k" style={{ background: `var(--k${ki})` }} />}「{r.q}」</h2>
         <span className="src">查詢時間 {dt(r.at)}{r.prev ? `・上次查詢 ${dt(r.prev.at)}` : ''}</span>
       </div>
-      <p className="mk-rule"><b>精確產品</b>：{r.rule}{r.relRule && <><br /><b>相關競品</b>：{r.relRule}</>}</p>
+      <p className="mk-rule"><b>精確產品</b>：{r.rule}{r.parents.length > 0 && <><br /><b>同系列</b>：系列名加上品牌{r.parents.map((p) => `「${p}」`).join('或')}</>}{r.relRule && <><br /><b>相關競品</b>：{r.relRule}（搜尋「{r.relQuery}」）</>}</p>
       {!multi && <Tune q={r.q} opt={opt} r={r} />}
       {fails.length > 0 && <p className="warn">{fails.join('、')} 這次沒有回應，數字可能偏低，稍後再查一次。</p>}
 
@@ -372,7 +372,9 @@ export default async function Market({ searchParams }: { searchParams: { q?: str
           {multi && <Compare reports={reports} />}
           <section className="block">
             <div className="block-head"><h2>Google 搜尋熱度</h2><p>近 12 個月</p></div>
-            {trends.data ? <TrendChart t={trends.data} /> : (
+            {trends.data && trends.data.points.some((p) => p.v.some((v) => v > 0)) ? <TrendChart t={trends.data} /> : trends.data ? (
+              <p className="empty">Google 搜尋量太少，Google Trends 沒有這個詞的資料；完整品名通常查不到，可以改查品牌或產品類型（例如「乾癢噴霧」）。</p>
+            ) : (
               <p className="empty">Google 搜尋趨勢這次限制查詢次數（{trends.status || '無回應'}），暫時拿不到；可直接到 <a href={`https://trends.google.com/trends/explore?geo=TW&q=${encodeURIComponent(kws.join(','))}`} target="_blank" rel="noreferrer">Google Trends</a> 看。</p>
             )}
           </section>
