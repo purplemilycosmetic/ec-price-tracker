@@ -114,8 +114,8 @@ export async function storeCounts(q: string): Promise<{ status: number; stores: 
 
 // ---------- Google 新聞則數 ----------
 export async function newsCount(q: string) {
-  const r = await get(`https://news.google.com/rss/search?q=${encodeURIComponent(`"${q}" when:30d`)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`, 12000);
-  if (r.status !== 200) return { status: r.status, d7: null, d30: null, latest: [] as { title: string; source: string; url: string; at: string }[] };
+  const r = await get(`https://news.google.com/rss/search?q=${encodeURIComponent(`"${q}" when:1y`)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`, 12000);
+  if (r.status !== 200) return { status: r.status, d7: null, d30: null, d365: null, latest: [] as { title: string; source: string; url: string; at: string }[] };
   const now = Date.now();
   const list = r.text.split('<item>').slice(1).map((it) => {
     const title = decode(it.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '');
@@ -131,7 +131,8 @@ export async function newsCount(q: string) {
   return {
     status: 200,
     d7: list.filter((x) => now - Date.parse(x.at) < 7 * 86400_000).length,
-    d30: list.length, // Google 每次最多回 100 則，100 代表「100 則以上」
+    d30: list.filter((x) => now - Date.parse(x.at) < 30 * 86400_000).length,
+    d365: list.length, // Google 每次最多回 100 則，100 代表「100 則以上」
     latest: list.slice(0, 6),
   };
 }
@@ -189,7 +190,7 @@ export type KeywordReport = {
 };
 export type Summary = {
   yahooRecent: number; yahooSold: number; rutenSold: number;
-  listings: number | null; news30: number | null; news7: number | null; forum30: number | null;
+  listings: number | null; news30: number | null; news7: number | null; news365?: number | null; forum30: number | null;
   avgPrice: number | null;
 };
 const sum = (xs: (number | null)[]) => xs.reduce<number>((a, b) => a + (b || 0), 0);
@@ -202,7 +203,7 @@ export function summarize(r: Omit<KeywordReport, 'summary' | 'prev'>): Summary {
     yahooSold: sum(r.yahoo.items.map((i) => i.sold)),
     rutenSold: sum(r.ruten.items.map((i) => i.sold)),
     listings: storeTotal ?? (r.yahoo.total ?? 0) + (r.ruten.total ?? 0),
-    news30: r.news.d30, news7: r.news.d7, forum30: r.forum.d30,
+    news30: r.news.d30, news7: r.news.d7, news365: r.news.d365, forum30: r.forum.d30,
     avgPrice: prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : null,
   };
 }

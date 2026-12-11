@@ -56,14 +56,14 @@ function Figures({ r, ki, multi }: { r: KeywordReport; ki: number; multi: boolea
     { v: s.yahooSold, l: 'Yahoo 累計售出', prev: p?.yahooSold },
     { v: s.rutenSold, l: '露天累計售出', prev: p?.rutenSold },
     { v: s.listings, l: '各通路上架商品數', prev: p?.listings },
-    { v: s.news30, l: '近 30 天新聞', prev: p?.news30, note: s.news7 != null ? `其中近 7 天 ${s.news7} 則` : undefined },
+    { v: s.news30, l: '近 30 天新聞', prev: p?.news30, note: s.news365 != null ? `近 7 天 ${s.news7}・近一年 ${s.news365 >= 100 ? '100+' : s.news365}` : undefined },
     { v: s.forum30, l: '近 30 天論壇討論', prev: p?.forum30 },
   ];
   return (
     <div className="mk-figs">
       {F.map((f) => (
         <div className="mk-fig" key={f.l}>
-          <b className="num">{fmt(f.v)}{f.v === 100 && f.l.includes('新聞') ? '+' : ''}</b>
+          <b className="num">{fmt(f.v)}</b>
           <span>{f.l}</span>
           {(f.note || r.prev) && (
             <small>{f.note}{f.note && r.prev && f.prev != null ? '・' : ''}{r.prev && f.prev != null && <>較 {day(r.prev.at)} <Delta now={f.v} before={f.prev} /></>}</small>
@@ -247,10 +247,10 @@ function Keyword({ r, ki, multi, hist }: { r: KeywordReport; ki: number; multi: 
 
       <div className="split mk-split">
         <section className="block">
-          <div className="block-head"><h2>近期新聞</h2><p>Google 新聞</p></div>
+          <div className="block-head"><h2>最新新聞</h2><p>Google 新聞，近一年</p></div>
           {r.news.latest.length ? (
             <ul className="news">{r.news.latest.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.title}</a><span className="src">{x.source}・{day(x.at)}</span></li>)}</ul>
-          ) : <p className="empty">近 30 天沒有相關新聞。</p>}
+          ) : <p className="empty">近一年沒有相關新聞。</p>}
         </section>
         <section className="block">
           <div className="block-head"><h2>論壇討論</h2><p>本站收集的 PTT、Dcard、Threads 等貼文</p></div>
