@@ -461,3 +461,22 @@ a.mk-bar-name:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { .mk-loading span { animation: none; opacity: .6; } }
 @media (max-width: 900px) { .mk-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); } .mk-split { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .mk-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mk-bars li { grid-template-columns: minmax(0, 6em) 1fr auto; } }
+.mk-rule { font-size: 13px; color: var(--ink-2); background: var(--tint); border-radius: 8px; padding: 8px 12px; margin: 0 0 8px; line-height: 1.7; }
+.mk-tune { margin: 0 0 14px; font-size: 14px; }
+.mk-tune summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
+.mk-tune-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 10px; align-items: end; margin-top: 8px; }
+.mk-tune-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.mk-tune-form input { border: 1px solid var(--rule-strong); border-radius: 6px; padding: 7px 10px; font: inherit; font-size: 14px; background: var(--surface); color: var(--ink); }
+.mk-tune-form button { border: 0; border-radius: 6px; padding: 8px 14px; background: var(--ink); color: var(--bg); font: inherit; font-size: 14px; cursor: pointer; }
+.mk-h3 { font-family: var(--serif); font-size: 18px; margin: 26px 0 10px; display: flex; align-items: baseline; gap: 8px; }
+.mk-h3 .count { font-family: var(--num); font-size: 13px; color: var(--muted); font-weight: 400; }
+.mk-note { font-size: 14px; background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--ink-2); border-radius: 8px; padding: 10px 14px; margin: 8px 0 12px; }
+.mk-list { list-style: none; margin: 0; padding: 4px 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; }
+.mk-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
+.mk-list li:last-child { border-bottom: 0; }
+.mk-list a { text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-list a:hover { text-decoration: underline; }
+.mk-more { padding: 8px 16px; margin: 0; }
+.mk-figs { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+@media (max-width: 1000px) { .mk-figs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .mk-tune-form { grid-template-columns: 1fr; } }

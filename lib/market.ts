@@ -1,12 +1,15 @@
 // 市場熱度：查關鍵字的實際銷量訊號與聲量
 // - Yahoo購物中心：搜尋結果每件商品附「近期售出」「累計售出」「評分」「評論數」（依熱銷排序）
 // - 露天拍賣：公開 API 提供每件商品累計售出數量
-// - BigGo：各通路上架商品數（含蝦皮、momo、酷澎）——上架越多代表賣家越看好
+// - BigGo：各通路上架的商品與價格（含蝦皮、momo、酷澎），不提供銷量
+// 各平台搜尋是模糊比對，結果再用 lib/match.ts 分成精確產品／同系列／相關競品
 // - Google 新聞：近 7／30 天新聞則數
 // - 本站論壇資料（PTT、Dcard、Threads…）：近 30 天討論則數
 // - Google 搜尋建議：相關關鍵字；Google 搜尋趨勢：盡量取得，常被限流時略過
 // momo、蝦皮、酷澎本身不對伺服器公開銷售數字，所以無法直接查。
 import { adminDb } from './db';
+import { parseBiggo } from './biggo';
+import { makeMatcher, norm } from './match';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36';
 
@@ -27,7 +30,7 @@ const decode = (s: string) =>
   s.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
 export type MItem = {
-  src: 'yahoo' | 'ruten';
+  src: 'yahoo' | 'ruten' | 'biggo';
   title: string;
   brand: string | null;
   store: string | null;
@@ -96,25 +99,30 @@ export async function ruten(q: string): Promise<Src<MItem>> {
   return { status: 200, total, items };
 }
 
-// ---------- BigGo 各通路上架數 ----------
-export async function storeCounts(q: string): Promise<{ status: number; stores: { name: string; count: number }[] }> {
+// ---------- BigGo：各通路的上架商品（不提供銷量，但能看到精確產品在哪些通路賣、價格多少） ----------
+export async function biggo(q: string): Promise<Src<MItem> & { facets: { name: string; count: number }[] }> {
   const url = `https://biggo.com.tw/s/${encodeURIComponent(q)}/`;
   let r = await get(url, 12000, { Accept: 'text/html' });
-  if (r.status !== 200 || !/CustomStore_store-name/.test(r.text)) {
+  if (r.status !== 200 || !/ProductItemListPC_product-item-list-PC/.test(r.text)) {
     r = await get(`https://r.jina.ai/${url}`, 20000, { 'X-Return-Format': 'html' });
   }
-  const stores: { name: string; count: number }[] = [];
+  const facets: { name: string; count: number }[] = [];
   for (const m of Array.from(r.text.matchAll(/CustomStore_store-name[^"]*">([^<]+?)\s*\((\d+)\)<\/span>/g))) {
     const name = decode(m[1]).trim();
-    if (!stores.some((s) => s.name === name)) stores.push({ name, count: Number(m[2]) });
+    if (!facets.some((s) => s.name === name)) facets.push({ name, count: Number(m[2]) });
   }
-  stores.sort((a, b) => b.count - a.count);
-  return { status: stores.length ? 200 : r.status || 0, stores };
+  const items: MItem[] = parseBiggo(r.text, true).map((i) => ({
+    src: 'biggo' as const, title: i.title, brand: null, store: i.storeName, cat: null, price: i.price,
+    recent: null, sold: null, rating: null, reviews: null, url: i.url, image: i.image ?? null,
+  }));
+  const ok = items.length > 0 || facets.length > 0;
+  return { status: ok ? 200 : r.status || 0, total: facets.length ? sum(facets.map((f) => f.count)) : null, items, facets };
 }
 
-// ---------- Google 新聞則數 ----------
-export async function newsCount(q: string) {
-  const r = await get(`https://news.google.com/rss/search?q=${encodeURIComponent(`"${q}" when:1y`)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`, 12000);
+// ---------- Google 新聞則數（每個關鍵詞都要出現） ----------
+export async function newsCount(terms: string[]) {
+  const query = terms.map((t) => `"${t}"`).join(' ');
+  const r = await get(`https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:1y`)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`, 12000);
   if (r.status !== 200) return { status: r.status, d7: null, d30: null, d365: null, latest: [] as { title: string; source: string; url: string; at: string }[] };
   const now = Date.now();
   const list = r.text.split('<item>').slice(1).map((it) => {
@@ -137,16 +145,17 @@ export async function newsCount(q: string) {
   };
 }
 
-// ---------- 本站論壇資料 ----------
-export async function forumCount(q: string) {
-  const db = adminDb();
+// ---------- 本站論壇資料（標題或摘要包含每個關鍵詞） ----------
+export async function forumCount(terms: string[]) {
   const since = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
-  const like = `%${q.replace(/[%_,()]/g, ' ').trim()}%`;
-  const { data, error } = await db.from('ec_forum_posts').select('url,source,title,pushes,posted_at,last_seen')
-    .or(`title.ilike.${like},excerpt.ilike.${like}`).gte('last_seen', since)
-    .order('posted_at', { ascending: false, nullsFirst: false }).limit(200);
+  let qb = adminDb().from('ec_forum_posts').select('url,source,title,excerpt,pushes,posted_at,last_seen').gte('last_seen', since);
+  // 第一個詞先用資料庫篩，其餘在下面比對（標題或摘要都算）
+  const clean = terms.map((t) => t.replace(/[%_,()]/g, ' ').trim()).filter(Boolean);
+  if (clean[0]) qb = qb.or(`title.ilike.%${clean[0]}%,excerpt.ilike.%${clean[0]}%`);
+  const { data, error } = await qb.order('posted_at', { ascending: false, nullsFirst: false }).limit(500);
   if (error) return { status: 500, d30: null, latest: [] as any[] };
-  return { status: 200, d30: data?.length ?? 0, latest: (data || []).slice(0, 6) };
+  const hit = (data || []).filter((p) => { const t = norm(`${p.title} ${p.excerpt || ''}`); return clean.every((w) => t.includes(norm(w))); });
+  return { status: 200, d30: hit.length, latest: hit.slice(0, 6) };
 }
 
 // ---------- Google 搜尋建議（相關關鍵字） ----------
@@ -176,44 +185,38 @@ export async function googleTrends(kws: string[]): Promise<{ status: number; dat
 }
 
 // ---------- 彙整 ----------
+export type Summary = {
+  yahooRecent: number; yahooSold: number; rutenSold: number;
+  listings: number; stores: number; priceMin: number | null; priceMed: number | null;
+  news30: number | null; news7: number | null; news365?: number | null; forum30: number | null;
+  simCount: number; simRecent: number; simSold: number;
+};
 export type KeywordReport = {
   q: string;
   at: string;
-  yahoo: Src<MItem>;
-  ruten: Src<MItem>;
-  stores: { status: number; stores: { name: string; count: number }[] };
+  rule: string;
+  relRule: string | null;
+  relQuery: string | null;
+  exact: MItem[]; // 精確產品（含 BigGo 各通路上架）
+  line: MItem[]; // 同品牌／同系列其他產品
+  similar: MItem[]; // 相關競品
+  excluded: number;
+  sources: { yahoo: { status: number; total: number | null }; ruten: { status: number; total: number | null }; biggo: { status: number; total: number | null } };
   news: Awaited<ReturnType<typeof newsCount>>;
   forum: Awaited<ReturnType<typeof forumCount>>;
   suggest: string[];
   summary: Summary;
   prev: { at: string; summary: Summary } | null;
 };
-export type Summary = {
-  yahooRecent: number; yahooSold: number; rutenSold: number;
-  listings: number | null; news30: number | null; news7: number | null; news365?: number | null; forum30: number | null;
-  avgPrice: number | null;
-};
 const sum = (xs: (number | null)[]) => xs.reduce<number>((a, b) => a + (b || 0), 0);
-
-export function summarize(r: Omit<KeywordReport, 'summary' | 'prev'>): Summary {
-  const prices = [...r.yahoo.items, ...r.ruten.items].map((i) => i.price).filter((p): p is number => !!p);
-  const storeTotal = r.stores.stores.length ? sum(r.stores.stores.map((s) => s.count)) : null;
-  return {
-    yahooRecent: sum(r.yahoo.items.map((i) => i.recent)),
-    yahooSold: sum(r.yahoo.items.map((i) => i.sold)),
-    rutenSold: sum(r.ruten.items.map((i) => i.sold)),
-    listings: storeTotal ?? (r.yahoo.total ?? 0) + (r.ruten.total ?? 0),
-    news30: r.news.d30, news7: r.news.d7, news365: r.news.d365, forum30: r.forum.d30,
-    avgPrice: prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : null,
-  };
-}
+const median = (xs: number[]) => { if (!xs.length) return null; const s = xs.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
 
 // 依品牌／品類加總（Yahoo 有品牌與品類欄位）
 export function breakdown(items: MItem[], key: 'brand' | 'cat') {
   const m = new Map<string, { name: string; recent: number; sold: number; count: number }>();
   for (const i of items) {
     const k = (i[key] || '').trim();
-    if (!k) continue;
+    if (!k || i.src !== 'yahoo') continue;
     const e = m.get(k) || { name: k, recent: 0, sold: 0, count: 0 };
     e.recent += i.recent || 0; e.sold += i.sold || 0; e.count += 1;
     m.set(k, e);
@@ -222,48 +225,85 @@ export function breakdown(items: MItem[], key: 'brand' | 'cat') {
 }
 
 export const splitKeywords = (q: string) =>
-  Array.from(new Set(q.split(/[,，、|｜]|\s+vs\.?\s+/i).map((s) => s.trim().slice(0, 40)).filter(Boolean))).slice(0, 3);
+  Array.from(new Set(q.split(/[,，、|｜]|\s+vs\.?\s+/i).map((s) => s.trim().slice(0, 60)).filter(Boolean))).slice(0, 3);
 
-export async function lookup(q: string, save = true): Promise<KeywordReport> {
-  const [yahoo, rt, stores, news, forum, sug] = await Promise.all([
-    yahooMall(q), ruten(q), storeCounts(q), newsCount(q), forumCount(q), suggest(q),
+export type LookupOpt = { must?: string; exclude?: string; rel?: string };
+const key = (q: string, o: LookupOpt) => [q, o.must, o.exclude, o.rel].map((x) => norm(x || '')).join('|');
+
+export async function lookup(q: string, opt: LookupOpt = {}, save = true): Promise<KeywordReport> {
+  const m = makeMatcher(q, opt);
+  const none = { status: 0, total: null, items: [] as MItem[], facets: [] };
+  const [y, r, b, ry, rr, rb, news, forum, sug] = await Promise.all([
+    yahooMall(q), ruten(q), biggo(q),
+    m.relQuery ? yahooMall(m.relQuery) : none, m.relQuery ? ruten(m.relQuery) : none, m.relQuery ? biggo(m.relQuery) : none,
+    newsCount(m.terms), forumCount(m.terms), suggest(q),
   ]);
-  const base = { q, at: new Date().toISOString(), yahoo, ruten: rt, stores, news, forum, suggest: sug };
-  const summary = summarize(base);
+  // 合併、去重，再依標題分組
+  const seen = new Set<string>();
+  const all = [...y.items, ...r.items, ...b.items, ...ry.items, ...rr.items, ...rb.items].filter((i) => (seen.has(i.url) ? false : (seen.add(i.url), true)));
+  const exact: MItem[] = [], line: MItem[] = [], similar: MItem[] = [];
+  let excluded = 0;
+  for (const i of all) {
+    const g = m.classify(i.title);
+    if (g === 'exact') exact.push(i); else if (g === 'line') line.push(i); else if (g === 'similar') similar.push(i); else excluded++;
+  }
+  const bySales = (a: MItem, b: MItem) => (b.recent ?? -1) - (a.recent ?? -1) || (b.sold ?? -1) - (a.sold ?? -1) || (a.price ?? 0) - (b.price ?? 0);
+  [exact, line, similar].forEach((l) => l.sort(bySales));
+  const ex = (src: MItem['src']) => exact.filter((i) => i.src === src);
+  const prices = exact.map((i) => i.price).filter((p): p is number => !!p);
+  const simSales = similar.filter((i) => i.src !== 'biggo');
+  const summary: Summary = {
+    yahooRecent: sum(ex('yahoo').map((i) => i.recent)),
+    yahooSold: sum(ex('yahoo').map((i) => i.sold)),
+    rutenSold: sum(ex('ruten').map((i) => i.sold)),
+    listings: exact.length,
+    stores: new Set(exact.map((i) => (i.src === 'biggo' ? i.store : i.src))).size,
+    priceMin: prices.length ? Math.min(...prices) : null,
+    priceMed: median(prices),
+    news30: news.d30, news7: news.d7, news365: news.d365, forum30: forum.d30,
+    simCount: similar.length, simRecent: sum(simSales.map((i) => i.recent)), simSold: sum(simSales.map((i) => i.sold)),
+  };
   const db = adminDb();
+  const qk = key(q, opt);
   // 上一次的查詢：用來算「累計售出」的增加量（= 這段期間實際賣出的件數）
   let prev: KeywordReport['prev'] = null;
   try {
     const { data } = await db.from('ec_market_snapshots').select('captured_at,summary,items')
-      .eq('q', q.toLowerCase()).lt('captured_at', new Date(Date.now() - 3600_000).toISOString())
+      .eq('q', qk).lt('captured_at', new Date(Date.now() - 3600_000).toISOString())
       .order('captured_at', { ascending: false }).limit(1).maybeSingle();
     if (data) {
       prev = { at: data.captured_at, summary: data.summary };
       const old = new Map<string, number>((data.items || []).map((i: any) => [i.url, i.sold]));
-      for (const i of [...yahoo.items, ...rt.items]) {
+      for (const i of [...exact, ...similar, ...line]) {
         const o = old.get(i.url);
         if (o != null && i.sold != null) i.delta = i.sold - o;
       }
     }
-    if (save && (yahoo.items.length || rt.items.length)) {
-      const { data: last } = await db.from('ec_market_snapshots').select('captured_at').eq('q', q.toLowerCase())
+    const tracked = [...exact, ...similar, ...line].filter((i) => i.sold != null);
+    if (save && (exact.length || similar.length)) {
+      const { data: last } = await db.from('ec_market_snapshots').select('captured_at').eq('q', qk)
         .order('captured_at', { ascending: false }).limit(1).maybeSingle();
-      // 同一個關鍵字一小時內只存一次，避免重新整理就多存一筆
+      // 同一組條件一小時內只存一次，避免重新整理就多存一筆
       if (!last || Date.now() - Date.parse(last.captured_at) > 3600_000) {
         await db.from('ec_market_snapshots').insert({
-          q: q.toLowerCase(), label: q, summary,
-          items: [...yahoo.items, ...rt.items].map((i) => ({ url: i.url, sold: i.sold, recent: i.recent })),
+          q: qk, label: q, summary,
+          items: tracked.map((i) => ({ url: i.url, sold: i.sold, recent: i.recent })),
         });
       }
     }
   } catch { /* 資料表不存在時照樣回傳查詢結果 */ }
-  return { ...base, summary, prev };
+  return {
+    q, at: new Date().toISOString(), rule: m.rule, relRule: m.relRule, relQuery: m.relQuery,
+    exact, line, similar, excluded,
+    sources: { yahoo: { status: y.status, total: y.total }, ruten: { status: r.status, total: r.total }, biggo: { status: b.status, total: b.total } },
+    news, forum, suggest: sug, summary, prev,
+  };
 }
 
-export async function history(q: string) {
+export async function history(q: string, opt: LookupOpt = {}) {
   try {
     const { data } = await adminDb().from('ec_market_snapshots').select('captured_at,summary')
-      .eq('q', q.toLowerCase()).order('captured_at', { ascending: true }).limit(60);
+      .eq('q', key(q, opt)).order('captured_at', { ascending: true }).limit(60);
     return (data || []) as { captured_at: string; summary: Summary }[];
   } catch { return []; }
 }
