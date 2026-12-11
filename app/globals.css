@@ -417,3 +417,47 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   .trend-doc table.stack td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 3px 0; }
   .trend-doc table.stack td::before { content: attr(data-l); color: var(--td-mute); flex: none; }
 }
+
+/* 市場熱度 */
+.mk { --k0: var(--pchome); --k1: var(--momo); --k2: var(--coupang); }
+.mk-form { display: flex; max-width: 640px; margin: 4px 0 10px; }
+.mk-form input { flex: 1; min-width: 0; border: 1px solid var(--rule-strong); border-right: 0; border-radius: 8px 0 0 8px; padding: 10px 12px; font: inherit; background: var(--surface); color: var(--ink); }
+.mk-form button { border: 0; border-radius: 0 8px 8px 0; padding: 0 20px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
+.mk-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mk-chips a { font-size: 13px; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); text-decoration: none; color: var(--ink-2); }
+.mk-chips a:hover { border-color: var(--ink); color: var(--ink); }
+.mk-chips.small .na { font-size: 13px; }
+.mk-kw { border-top: 2px solid var(--ink); padding-top: 18px; margin-top: 8px; margin-bottom: 36px; }
+.mk-kw-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 12px; }
+.mk-kw-head .display { font-size: clamp(22px, 3vw, 28px); }
+.mk-figs { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; margin-bottom: 10px; }
+.mk-fig { background: var(--surface); padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mk-fig b { font-size: clamp(20px, 2.4vw, 28px); line-height: 1.15; }
+.mk-fig span { font-size: 13px; color: var(--ink-2); }
+.mk-fig small { font-size: 12px; color: var(--muted); }
+.mk-fig:first-child b { color: var(--up); }
+.mk-key { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+.mk-delta { font-family: var(--num); font-size: 12px; font-weight: 600; color: var(--muted); }
+.mk-delta.up { color: var(--down); } .mk-delta.down { color: var(--up); }
+.mk-split { margin-top: 24px; grid-template-columns: 1fr 1fr; }
+.mk-bars { list-style: none; margin: 0; padding: 10px 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; }
+.mk-bars li { display: grid; grid-template-columns: minmax(0, 9em) 1fr auto; gap: 10px; align-items: center; padding: 6px 0; font-size: 14px; }
+.mk-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+a.mk-bar-name:hover { text-decoration: underline; }
+.mk-bar { height: 10px; background: var(--tint); border-radius: 4px; overflow: hidden; }
+.mk-bar span { display: block; height: 100%; background: var(--ink-2); border-radius: 4px; }
+.mk-bar-v { white-space: nowrap; font-weight: 600; }
+.mk-bar-v small { font-weight: 400; color: var(--muted); }
+.mk-table { min-width: 720px; }
+.mk-table td { padding: 10px 14px; }
+.mk-title { text-decoration: none; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mk-title:hover { text-decoration: underline; }
+.dot-k { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; vertical-align: 2px; }
+.mk-foot { line-height: 1.7; max-width: 80ch; }
+.mk-loading { display: flex; gap: 6px; margin-top: 12px; }
+.mk-loading span { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2); animation: mk-pulse 1s infinite ease-in-out; }
+.mk-loading span:nth-child(2) { animation-delay: .15s; } .mk-loading span:nth-child(3) { animation-delay: .3s; }
+@keyframes mk-pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mk-loading span { animation: none; opacity: .6; } }
+@media (max-width: 900px) { .mk-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); } .mk-split { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .mk-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mk-bars li { grid-template-columns: minmax(0, 6em) 1fr auto; } }
